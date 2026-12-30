@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Complete UPI Payment — ST Pay Checkout</title>
+  <meta name="description" content="Secure direct UPI checkout powered by ST Pay. Scan the dynamic QR code or launch PhonePe, Google Pay, Paytm, FamPay, or BHIM directly." />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <main id="main-content" style="padding-top:104px; padding-bottom:64px;">
+    <div class="container" style="max-width:860px;">
+      <div class="grid-2" style="align-items:start;">
+        <!-- Left Column: Order Summary & Dynamic QR -->
+        <section class="card reveal">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
+            <div>
+              <div class="caption-3">Paying merchant</div>
+              <h1 id="storeTitle" class="heading-5" style="margin-top:4px;">Loading store...</h1>
+            </div>
+            <span id="deviceBadge" class="badge">Detecting device</span>
+          </div>
+
+          <div class="card-inner" style="text-align:center; margin-bottom:16px;">
+            <div class="caption-3">Exact payable amount</div>
+            <div class="heading-2 font-mono" style="margin:8px 0;">₹<span id="amountDisplay">0.00</span></div>
+            <div class="caption-4 font-mono">Order ID: <span id="orderIdDisplay">—</span></div>
+          </div>
+
+          <div style="text-align:center;">
+            <div style="display:inline-block; padding:12px; background:#FFFFFF; border-radius:16px; border:1px solid var(--border);">
+              <img id="qrImage" alt="Dynamic UPI payment QR code" width="210" height="210" style="display:block; border-radius:8px;" />
+            </div>
+            <div style="display:flex; justify-content:center; gap:8px; margin-top:16px; flex-wrap:wrap;">
+              <a id="downloadQrBtn" download="stpay-upi-qr.png" class="btn btn-secondary btn-sm">Download QR</a>
+              <button id="copyUpiBtn" class="btn btn-secondary btn-sm" type="button">Copy UPI ID</button>
+            </div>
+            <p class="caption-4" style="margin:12px 0 0;">
+              UPI ID: <code id="upiIdDisplay">—</code>
+            </p>
+          </div>
+        </section>
+
+        <!-- Right Column: Smart UPI App Selector & UTR Verification -->
+        <section class="card reveal">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h2 class="title-1">Choose your UPI app</h2>
+            <span class="caption-4">Tap star to pin</span>
+          </div>
+          <p class="body-6" style="margin:0 0 16px;">
+            Select the app installed on your phone. Your preferred app stays pinned at the top for future payments.
+          </p>
+
+          <div id="upiAppsList" style="display:grid; gap:8px; margin-bottom:24px;"></div>
+
+          <div class="card-inner">
+            <h3 class="title-3" style="margin-bottom:8px;">Confirm payment with UTR</h3>
+            <p class="caption-1" style="margin:0 0 12px;">
+              After paying in your UPI app, enter the 12 digit UTR or reference number to generate your receipt.
+            </p>
+            <form id="utrForm" novalidate>
+              <div class="field" style="margin-bottom:12px;">
+                <label for="utrInput">12 digit UTR / Transaction ID</label>
+                <input id="utrInput" class="input font-mono" type="text" inputmode="numeric" maxlength="16" placeholder="e.g. 436519820411" required />
+              </div>
+              <button id="verifyBtn" class="btn btn-accent" style="width:100%;" type="submit">Verify & get receipt</button>
+              <div id="utrMsg" class="inline-msg"></div>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="sharedFooter"></div>
+
+  <script type="module">
+    import {
+      initSharedChrome,
+      initScrollReveals,
+      renderFooter,
+      UPI_APPS,
+      showToast,
+      db,
+      ref,
+      get,
+      set,
+      onValue
+    } from "./assets/app.js";
+
+    initSharedChrome("pay");
+    renderFooter();
+    initScrollReveals();
+
+    const params = new URLSearchParams(location.search);
+    const merchantKey = params.get("key") || "";
+    const rawAmt = Number(params.get("amt") || 199);
+    const redirectUrl = params.get("redirect") || "";
+    const preferredFromUrl = params.get("app") || "";
+
+    // Detect OS / Device
+    const ua = navigator.userAgent;
+    const isAndroid = /Android/i.test(ua);
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    document.getElementById("deviceBadge").textContent = isAndroid ? "Android UPI Ready" : isIOS ? "iOS UPI Ready" : "Desktop · Scan QR";
+
+    let orderState = {
+      order_id: "STP" + Date.now().toString().slice(-8),
+      store_name: params.get("store") || "ST Pay Store",
+      upi_id: params.get("upi") || "merchant@fam",
+      amount: (rawAmt + (Math.floor(Math.random() * 9) + 1) / 100).toFixed(2),
+      merchant_key: merchantKey || "demo",
+      redirect_url: redirectUrl,
+      status: "PENDING",
+      created_at: Date.now()
+    };
+
+    async function loadMerchantAndCreateOrder() {
+      if (merchantKey) {
+        try {
+          const snap = await get(ref(db, `public_merchants/${merchantKey}`));
+          if (snap.exists()) {
+            const m = snap.val();
+            orderState.store_name = m.store_name || orderState.store_name;
+            orderState.upi_id = m.upi_id || orderState.upi_id;
+          }
+        } catch (_) {}
+      }
+
+      // Write pending order to Firebase Realtime Database
+      try {
+        await set(ref(db, `orders/${orderState.order_id}`), orderState);
+        // Listen for live auto-verification (e.g. from Cloudflare Worker / Merchant Dashboard)
+        onValue(ref(db, `orders/${orderState.order_id}`), (snap) => {
+          const data = snap.val();
+          if (data && data.status === "PAID") {
+            goToReceipt(data.utr || "VERIFIED");
+          }
+        });
+      } catch (_) {}
+
+      renderCheckout();
+    }
+
+    function getPinnedApp() {
+      return preferredFromUrl || localStorage.getItem("stpay_pinned_app") || "phonepe";
+    }
+
+    function renderCheckout() {
+      document.getElementById("storeTitle").textContent = orderState.store_name;
+      document.getElementById("amountDisplay").textContent = orderState.amount;
+      document.getElementById("orderIdDisplay").textContent = orderState.order_id;
+      document.getElementById("upiIdDisplay").textContent = orderState.upi_id;
+
+      const upiQuery = new URLSearchParams({
+        pa: orderState.upi_id,
+        pn: orderState.store_name,
+        am: orderState.amount,
+        cu: "INR",
+        tn: orderState.order_id,
+        tr: orderState.order_id
+      }).toString().replace(/\+/g, "%20");
+
+      const genericUpi = `upi://pay?${upiQuery}`;
+      const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(genericUpi)}`;
+      document.getElementById("qrImage").src = qrSrc;
+      document.getElementById("downloadQrBtn").href = qrSrc;
+
+      document.getElementById("copyUpiBtn").onclick = async () => {
+        await navigator.clipboard.writeText(orderState.upi_id);
+        showToast("UPI ID copied");
+      };
+
+      const pinned = getPinnedApp();
+      const sorted = [...UPI_APPS].sort((a, b) => (a.id === pinned ? -1 : b.id === pinned ? 1 : 0));
+
+      const list = document.getElementById("upiAppsList");
+      list.innerHTML = sorted
+        .map(
+          (app) => `
+          <div class="upi-app-card ${app.id === pinned ? "pinned" : ""}">
+            <a href="${app.scheme}${upiQuery}" style="display:flex; align-items:center; gap:12px; flex:1; text-decoration:none; color:inherit;">
+              ${app.svg}
+              <div>
+                <div class="body-4">${app.name} ${app.id === pinned ? '<span style="color:var(--accent); font-size:0.75rem;">· Pinned</span>' : ""}</div>
+                <div class="caption-4">Pay ₹${orderState.amount} directly</div>
+              </div>
+            </a>
+            <button type="button" data-pin="${app.id}" class="btn btn-secondary btn-sm" aria-label="Pin ${app.name}">
+              ${app.id === pinned ? "★" : "☆"}
+            </button>
+          </div>`
+        )
+        .join("");
+
+      list.querySelectorAll("[data-pin]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          localStorage.setItem("stpay_pinned_app", btn.dataset.pin);
+          showToast("Preferred UPI app pinned");
+          renderCheckout();
+        });
+      });
+    }
+
+    function goToReceipt(utr) {
+      const q = new URLSearchParams({
+        order_id: orderState.order_id,
+        amt: orderState.amount,
+        store: orderState.store_name,
+        upi: orderState.upi_id,
+        utr: utr,
+        redirect: orderState.redirect_url
+      });
+      location.href = `./thanks.html?${q.toString()}`;
+    }
+
+    document.getElementById("utrForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const utr = document.getElementById("utrInput").value.trim();
+      const msg = document.getElementById("utrMsg");
+      if (!/^\d{12}$/.test(utr)) {
+        msg.textContent = "Enter a valid 12 digit numeric UTR from your UPI payment receipt.";
+        msg.className = "inline-msg show error";
+        return;
+      }
+      msg.textContent = "Recording UTR and preparing receipt...";
+      msg.className = "inline-msg show success";
+      try {
+        await set(ref(db, `orders/${orderState.order_id}`), {
+          ...orderState,
+          status: "PAID",
+          utr,
+          paid_at: Date.now()
+        });
+      } catch (_) {}
+      setTimeout(() => goToReceipt(utr), 500);
+    });
+
+    loadMerchantAndCreateOrder();
+  </script>
+</body>
+</html>

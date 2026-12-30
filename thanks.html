@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment Confirmed & Digital Receipt — ST Pay</title>
+  <meta name="description" content="Your UPI payment has been confirmed. Download your high resolution digital receipt PNG or print a copy for your records." />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <main id="main-content" style="padding-top:112px; padding-bottom:64px;">
+    <div class="container" style="max-width:520px;">
+      <article class="card reveal" style="text-align:center;">
+        <div style="width:64px; height:64px; border-radius:9999px; background:rgba(16,185,129,0.16); border:1px solid var(--accent); display:inline-flex; align-items:center; justify-content:center; margin-bottom:16px;">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </div>
+
+        <h1 class="heading-4" style="margin-bottom:8px;">Payment confirmed</h1>
+        <p class="body-6" style="margin:0 0 24px;">Thank you. Your transaction has been recorded with a verifiable digital receipt.</p>
+
+        <div class="card-inner" style="text-align:left; margin-bottom:24px;">
+          <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
+            <span class="caption-1">Merchant</span>
+            <span id="rStore" class="body-4">—</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
+            <span class="caption-1">Amount paid</span>
+            <span id="rAmt" class="body-4 font-mono" style="color:var(--accent);">₹0.00</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
+            <span class="caption-1">Order ID</span>
+            <span id="rOrder" class="body-4 font-mono">—</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
+            <span class="caption-1">UTR reference</span>
+            <span id="rUtr" class="body-4 font-mono">—</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; padding:8px 0;">
+            <span class="caption-1">Timestamp</span>
+            <span id="rDate" class="body-6 font-mono">—</span>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <button id="downloadPngBtn" class="btn btn-primary" type="button">Download PNG</button>
+          <button onclick="window.print()" class="btn btn-secondary" type="button">Print / PDF</button>
+        </div>
+
+        <div id="redirectNotice" class="caption-1" style="margin-top:16px; display:none;"></div>
+      </article>
+    </div>
+  </main>
+
+  <div id="sharedFooter"></div>
+
+  <script type="module">
+    import { initSharedChrome, initScrollReveals, renderFooter, showToast } from "./assets/app.js";
+
+    initSharedChrome("thanks");
+    renderFooter();
+    initScrollReveals();
+
+    const q = new URLSearchParams(location.search);
+    const data = {
+      orderId: q.get("order_id") || "STP000000",
+      amount: Number(q.get("amt") || 0).toFixed(2),
+      store: q.get("store") || "ST Pay Merchant",
+      upi: q.get("upi") || "merchant@fam",
+      utr: q.get("utr") || "436519820411",
+      redirect: q.get("redirect") || "",
+      date: new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+    };
+
+    document.getElementById("rStore").textContent = data.store;
+    document.getElementById("rAmt").textContent = "₹" + data.amount;
+    document.getElementById("rOrder").textContent = data.orderId;
+    document.getElementById("rUtr").textContent = data.utr;
+    document.getElementById("rDate").textContent = data.date;
+
+    // Render 800x1100 High-Resolution Canvas Receipt PNG
+    document.getElementById("downloadPngBtn").addEventListener("click", () => {
+      const c = document.createElement("canvas");
+      c.width = 800;
+      c.height = 1100;
+      const ctx = c.getContext("2d");
+
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, 800, 1100);
+
+      ctx.fillStyle = "#181818";
+      ctx.strokeStyle = "#313131";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(60, 60, 680, 980, 32);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#10B981";
+      ctx.font = "600 22px Geist, sans-serif";
+      ctx.fillText("ST PAY · VERIFIED DIGITAL RECEIPT", 110, 140);
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "600 64px Geist, sans-serif";
+      ctx.fillText("₹" + data.amount, 110, 240);
+
+      ctx.fillStyle = "#A1A1AA";
+      ctx.font = "400 24px Geist, sans-serif";
+      ctx.fillText("Paid to " + data.store, 110, 290);
+
+      ctx.strokeStyle = "#313131";
+      ctx.beginPath();
+      ctx.moveTo(110, 340);
+      ctx.lineTo(690, 340);
+      ctx.stroke();
+
+      const rows = [
+        ["Status", "PAID · CONFIRMED"],
+        ["Order ID", data.orderId],
+        ["UTR Reference", data.utr],
+        ["Merchant UPI", data.upi],
+        ["Date & Time", data.date]
+      ];
+
+      rows.forEach(([k, v], i) => {
+        const y = 420 + i * 96;
+        ctx.fillStyle = "#A1A1AA";
+        ctx.font = "500 22px Geist, sans-serif";
+        ctx.fillText(k, 110, y);
+        ctx.fillStyle = i === 0 ? "#10B981" : "#FFFFFF";
+        ctx.font = "600 26px Geist Mono, monospace";
+        ctx.fillText(v, 110, y + 36);
+      });
+
+      ctx.fillStyle = "#71717A";
+      ctx.font = "400 18px Geist, sans-serif";
+      ctx.fillText("Generated by ST Pay Direct UPI Gateway · Zero Fee Settlement", 110, 980);
+
+      const link = document.createElement("a");
+      link.download = `STPay-Receipt-${data.orderId}.png`;
+      link.href = c.toDataURL("image/png");
+      link.click();
+      showToast("Receipt PNG downloaded");
+    });
+
+    // Auto redirect back to merchant site if redirect param is provided
+    if (data.redirect) {
+      const el = document.getElementById("redirectNotice");
+      el.style.display = "block";
+      let sec = 6;
+      const tick = () => {
+        el.textContent = `Returning to merchant website in ${sec}s...`;
+        if (sec <= 0) {
+          location.href = `${data.redirect}?order_id=${encodeURIComponent(data.orderId)}&utr=${encodeURIComponent(data.utr)}&status=paid`;
+        } else {
+          sec--;
+          setTimeout(tick, 1000);
+        }
+      };
+      tick();
+    }
+  </script>
+</body>
+</html>

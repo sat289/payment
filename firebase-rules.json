@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "merchants": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "public_merchants": {
+      "$merchantKey": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+    "orders": {
+      ".indexOn": ["merchant_key", "uid"],
+      "$orderId": {
+        ".read": true,
+        ".write": true
+      }
+    }
+  }
+}

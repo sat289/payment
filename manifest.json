@@ -1,0 +1,18 @@
+{
+  "name": "ST Pay — Direct UPI Payment Gateway",
+  "short_name": "ST Pay",
+  "description": "Accept direct UPI payments via PhonePe, Google Pay, Paytm, FamPay, and BHIM with zero transaction fees and instant digital receipts.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

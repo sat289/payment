@@ -1,0 +1,11 @@
+# ST Pay — Robots Configuration for Google & Search Engines
+User-agent: *
+Allow: /
+Allow: /index.html
+Allow: /guide.html
+Allow: /dashboard.html
+Disallow: /pay.html
+Disallow: /thanks.html
+Disallow: /404.html
+
+Sitemap: https://yourdomain.com/sitemap.xml

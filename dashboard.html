@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Merchant Dashboard — ST Pay UPI Gateway</title>
+  <meta name="description" content="Manage your ST Pay UPI ID, generate website payment buttons, monitor live orders, and approve UTRs from one real time merchant dashboard." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://yourdomain.com/dashboard.html" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <main id="main-content" style="padding-top:104px; padding-bottom:64px;">
+    <div class="container">
+      <!-- Signed-out Inline Prompt (Opens in-page modal, never leaves page) -->
+      <section id="signedOutView" class="card reveal" style="max-width:520px; margin:32px auto; text-align:center;">
+        <div class="caption-3" style="margin-bottom:8px;">Merchant Console</div>
+        <h1 class="heading-4" style="margin-bottom:12px;">Sign in right on this page</h1>
+        <p class="body-6" style="margin:0 0 24px;">
+          Access your live Firebase orders, UPI profile, and website embed snippets without leaving this page.
+        </p>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <button onclick="window.openInPageAuth('signin')" class="btn btn-primary" type="button">Sign in now</button>
+          <button onclick="window.openInPageAuth('signup')" class="btn btn-secondary" type="button">Create merchant account</button>
+        </div>
+      </section>
+
+      <!-- Signed-in Real Merchant Dashboard -->
+      <div id="dashboardView" style="display:none;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; margin-bottom:24px;">
+          <div>
+            <div class="caption-3">Live Firebase Console</div>
+            <h1 id="welcomeHeading" class="heading-3" style="margin-top:4px;">Merchant Dashboard</h1>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <a id="testOneRupeeBtn" href="./pay.html?amt=1" class="btn btn-accent">Create test ₹1 link</a>
+          </div>
+        </div>
+
+        <!-- KPI Row -->
+        <div class="grid-4" style="margin-bottom:24px;">
+          <div class="card">
+            <div class="caption-3">Total collected</div>
+            <div id="kpiRevenue" class="heading-4 font-mono" style="margin-top:8px;">₹0.00</div>
+          </div>
+          <div class="card">
+            <div class="caption-3">Paid orders</div>
+            <div id="kpiPaid" class="heading-4 font-mono" style="margin-top:8px; color:var(--accent);">0</div>
+          </div>
+          <div class="card">
+            <div class="caption-3">Pending orders</div>
+            <div id="kpiPending" class="heading-4 font-mono" style="margin-top:8px; color:var(--warning);">0</div>
+          </div>
+          <div class="card">
+            <div class="caption-3">Platform fee</div>
+            <div class="heading-4 font-mono" style="margin-top:8px;">0%</div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:24px;">
+          <!-- Profile & UPI Setup -->
+          <section class="card">
+            <h2 class="title-1" style="margin-bottom:16px;">Store & UPI settings</h2>
+            <form id="profileForm" novalidate>
+              <div class="field">
+                <label for="mStoreName">Store or website name</label>
+                <input id="mStoreName" class="input" type="text" placeholder="e.g. ST Games Store" required />
+              </div>
+              <div class="field">
+                <label for="mUpiId">Your UPI ID (FamPay, PhonePe, GPay, Paytm)</label>
+                <input id="mUpiId" class="input font-mono" type="text" placeholder="e.g. yourname@fam or shop@ybl" required />
+              </div>
+              <button class="btn btn-primary" type="submit">Save merchant settings</button>
+              <div id="profileMsg" class="inline-msg"></div>
+            </form>
+          </section>
+
+          <!-- Integration Keys & Embed Snippet -->
+          <section class="card">
+            <h2 class="title-1" style="margin-bottom:16px;">Website integration snippet</h2>
+            <div class="card-inner" style="margin-bottom:12px;">
+              <div class="caption-4">Merchant Key</div>
+              <div id="mKeyVal" class="body-4 font-mono" style="margin-top:4px;">Save profile to generate</div>
+            </div>
+            <div class="card-inner" style="margin-bottom:12px;">
+              <div class="caption-4">MacroDroid Webhook Token</div>
+              <div id="wTokenVal" class="body-4 font-mono" style="margin-top:4px;">Save profile to generate</div>
+            </div>
+            <pre id="embedSnippet" class="card-inner font-mono" style="overflow-x:auto; font-size:0.75rem; margin:0 0 12px;"></pre>
+            <button id="copySnippetBtn" class="btn btn-secondary btn-sm" type="button">Copy HTML button code</button>
+          </section>
+        </div>
+
+        <!-- Live Orders Table -->
+        <section class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+            <h2 class="title-1">Live payment orders</h2>
+            <span class="caption-4">Synced directly from Firebase Realtime Database</span>
+          </div>
+          <div id="ordersWrap" style="overflow-x:auto;"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="sharedFooter"></div>
+
+  <script type="module">
+    import {
+      initSharedChrome,
+      initScrollReveals,
+      renderFooter,
+      showToast,
+      auth,
+      db,
+      ref,
+      get,
+      set,
+      update,
+      onValue,
+      onAuthStateChanged
+    } from "./assets/app.js";
+
+    initSharedChrome("dashboard");
+    renderFooter();
+    initScrollReveals();
+
+    const signedOutView = document.getElementById("signedOutView");
+    const dashboardView = document.getElementById("dashboardView");
+    let currentUser = null;
+    let merchantProfile = null;
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      if (!user) {
+        signedOutView.style.display = "block";
+        dashboardView.style.display = "none";
+        return;
+      }
+      signedOutView.style.display = "none";
+      dashboardView.style.display = "block";
+      document.getElementById("welcomeHeading").textContent = user.displayName ? `${user.displayName}'s Dashboard` : "Merchant Dashboard";
+
+      const snap = await get(ref(db, `merchants/${user.uid}`));
+      if (snap.exists()) {
+        merchantProfile = snap.val();
+        renderProfile();
+        watchOrders(merchantProfile.merchant_key);
+      } else {
+        renderEmptyOrders();
+      }
+    });
+
+    function renderProfile() {
+      document.getElementById("mStoreName").value = merchantProfile.store_name || "";
+      document.getElementById("mUpiId").value = merchantProfile.upi_id || "";
+      document.getElementById("mKeyVal").textContent = merchantProfile.merchant_key;
+      document.getElementById("wTokenVal").textContent = merchantProfile.webhook_token;
+
+      const base = location.origin + location.pathname.replace("dashboard.html", "");
+      const link = `${base}pay.html?key=${merchantProfile.merchant_key}&amt=99&redirect=https://yoursite.com/thanks`;
+      document.getElementById("testOneRupeeBtn").href = `./pay.html?key=${merchantProfile.merchant_key}&amt=1`;
+      document.getElementById("embedSnippet").textContent = `<a href="${link}" style="padding:12px 20px;background:#000;color:#fff;border-radius:10px;text-decoration:none;font-weight:600;">Pay ₹99 via UPI</a>`;
+    }
+
+    document.getElementById("profileForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const store_name = document.getElementById("mStoreName").value.trim();
+      const upi_id = document.getElementById("mUpiId").value.trim();
+      const msg = document.getElementById("profileMsg");
+
+      if (!store_name || !upi_id.includes("@")) {
+        msg.textContent = "Enter a valid store name and UPI ID containing @.";
+        msg.className = "inline-msg show error";
+        return;
+      }
+
+      const merchant_key = merchantProfile?.merchant_key || "mk_" + Math.random().toString(36).slice(2, 11);
+      const webhook_token = merchantProfile?.webhook_token || "wh_" + Math.random().toString(36).slice(2, 16);
+
+      merchantProfile = { store_name, upi_id, merchant_key, webhook_token, uid: currentUser.uid };
+      await set(ref(db, `merchants/${currentUser.uid}`), merchantProfile);
+      await set(ref(db, `public_merchants/${merchant_key}`), { store_name, upi_id });
+
+      msg.textContent = "Merchant profile saved to Firebase.";
+      msg.className = "inline-msg show success";
+      renderProfile();
+      watchOrders(merchant_key);
+    });
+
+    document.getElementById("copySnippetBtn").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(document.getElementById("embedSnippet").textContent);
+      showToast("HTML snippet copied");
+    });
+
+    function renderEmptyOrders() {
+      document.getElementById("ordersWrap").innerHTML = `
+        <div class="card-inner" style="text-align:center; padding:32px;">
+          <p class="body-4" style="margin:0 0 8px;">No orders yet</p>
+          <p class="caption-1" style="margin:0;">Save your UPI ID above and click Create test ₹1 link to test a real order.</p>
+        </div>`;
+    }
+
+    function watchOrders(merchantKey) {
+      onValue(ref(db, "orders"), (snap) => {
+        const all = snap.val() || {};
+        const list = Object.values(all)
+          .filter((o) => o.merchant_key === merchantKey)
+          .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+
+        const paid = list.filter((o) => o.status === "PAID");
+        const pending = list.filter((o) => o.status === "PENDING");
+        const rev = paid.reduce((sum, o) => sum + Number(o.amount || 0), 0);
+
+        document.getElementById("kpiRevenue").textContent = "₹" + rev.toFixed(2);
+        document.getElementById("kpiPaid").textContent = String(paid.length);
+        document.getElementById("kpiPending").textContent = String(pending.length);
+
+        if (!list.length) return renderEmptyOrders();
+
+        document.getElementById("ordersWrap").innerHTML = `
+          <table style="width:100%; border-collapse:collapse; font-size:0.875rem;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border); text-align:left; color:var(--text-muted);">
+                <th style="padding:12px 8px;">Order ID</th>
+                <th style="padding:12px 8px;">Amount</th>
+                <th style="padding:12px 8px;">UTR</th>
+                <th style="padding:12px 8px;">Status</th>
+                <th style="padding:12px 8px;">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list
+                .map(
+                  (o) => `
+                <tr style="border-bottom:1px solid var(--border);">
+                  <td style="padding:12px 8px;" class="font-mono">${o.order_id}</td>
+                  <td style="padding:12px 8px;" class="font-mono">₹${Number(o.amount).toFixed(2)}</td>
+                  <td style="padding:12px 8px;" class="font-mono">${o.utr || "—"}</td>
+                  <td style="padding:12px 8px;"><span class="status-pill status-${o.status}">${o.status}</span></td>
+                  <td style="padding:12px 8px;">
+                    ${
+                      o.status !== "PAID"
+                        ? `<button data-approve="${o.order_id}" class="btn btn-accent btn-sm" type="button">Mark paid</button>`
+                        : `<a href="./thanks.html?order_id=${o.order_id}&amt=${o.amount}&store=${encodeURIComponent(o.store_name)}&utr=${o.utr || ""}" class="btn btn-secondary btn-sm">Receipt</a>`
+                    }
+                  </td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>`;
+
+        document.querySelectorAll("[data-approve]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            await update(ref(db, `orders/${btn.dataset.approve}`), { status: "PAID", paid_at: Date.now() });
+            showToast("Order marked as paid");
+          });
+        });
+      });
+    }
+  </script>
+</body>
+</html>
