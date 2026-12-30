@@ -9,15 +9,19 @@
     "public_merchants": {
       "$merchantKey": {
         ".read": true,
-        ".write": "auth != null"
+        ".write": "auth != null && (!data.exists() || data.child('uid').val() == auth.uid) && newData.child('uid').val() == auth.uid"
       }
     },
     "orders": {
-      ".indexOn": ["merchant_key", "uid"],
+      ".indexOn": ["uid", "merchant_key"],
+      ".read": "auth != null && query.orderByChild == 'uid' && query.equalTo == auth.uid",
       "$orderId": {
-        ".read": true,
-        ".write": true
+        ".write": "auth != null && data.exists() && data.child('uid').val() == auth.uid"
       }
+    },
+    "used_utrs": {
+      ".read": false,
+      ".write": false
     }
   }
 }

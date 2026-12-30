@@ -22,7 +22,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
             <div>
               <div class="caption-3">Paying merchant</div>
-              <h1 id="storeTitle" class="heading-5" style="margin-top:4px;">Loading store...</h1>
+              <h1 id="storeTitle" class="heading-5" style="margin-top:4px;">Creating secure order...</h1>
             </div>
             <span id="deviceBadge" class="badge">Detecting device</span>
           </div>
@@ -31,6 +31,9 @@
             <div class="caption-3">Exact payable amount</div>
             <div class="heading-2 font-mono" style="margin:8px 0;">₹<span id="amountDisplay">0.00</span></div>
             <div class="caption-4 font-mono">Order ID: <span id="orderIdDisplay">—</span></div>
+            <div style="margin-top:10px;">
+              <span id="liveStatusPill" class="status-pill status-PENDING">Waiting for payment</span>
+            </div>
           </div>
 
           <div style="text-align:center;">
@@ -47,7 +50,7 @@
           </div>
         </section>
 
-        <!-- Right Column: Smart UPI App Selector & UTR Verification -->
+        <!-- Right Column: Smart UPI App Selector & Server-Verified UTR Submission -->
         <section class="card reveal">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <h2 class="title-1">Choose your UPI app</h2>
@@ -60,16 +63,16 @@
           <div id="upiAppsList" style="display:grid; gap:8px; margin-bottom:24px;"></div>
 
           <div class="card-inner">
-            <h3 class="title-3" style="margin-bottom:8px;">Confirm payment with UTR</h3>
+            <h3 class="title-3" style="margin-bottom:8px;">Submit UTR for verification</h3>
             <p class="caption-1" style="margin:0 0 12px;">
-              After paying in your UPI app, enter the 12 digit UTR or reference number to generate your receipt.
+              Payments auto-confirm within seconds if the merchant uses MacroDroid, or submit your 12 digit UTR below for merchant verification.
             </p>
             <form id="utrForm" novalidate>
               <div class="field" style="margin-bottom:12px;">
                 <label for="utrInput">12 digit UTR / Transaction ID</label>
-                <input id="utrInput" class="input font-mono" type="text" inputmode="numeric" maxlength="16" placeholder="e.g. 436519820411" required />
+                <input id="utrInput" class="input font-mono" type="text" inputmode="numeric" maxlength="12" placeholder="e.g. 436519820411" required />
               </div>
-              <button id="verifyBtn" class="btn btn-accent" style="width:100%;" type="submit">Verify & get receipt</button>
+              <button id="verifyBtn" class="btn btn-accent" style="width:100%;" type="submit">Submit UTR</button>
               <div id="utrMsg" class="inline-msg"></div>
             </form>
           </div>
@@ -81,71 +84,61 @@
   <div id="sharedFooter"></div>
 
   <script type="module">
-    import {
-      initSharedChrome,
-      initScrollReveals,
-      renderFooter,
-      UPI_APPS,
-      showToast,
-      db,
-      ref,
-      get,
-      set,
-      onValue
-    } from "./assets/app.js";
+    import { initSharedChrome, initScrollReveals, renderFooter, UPI_APPS, showToast } from "./assets/app.js";
 
     initSharedChrome("pay");
     renderFooter();
     initScrollReveals();
 
+    // Replace with your deployed Cloudflare Worker URL
+    const WORKER_URL = "https://your-stpay-worker.your-subdomain.workers.dev";
+
     const params = new URLSearchParams(location.search);
     const merchantKey = params.get("key") || "";
-    const rawAmt = Number(params.get("amt") || 199);
+    const rawAmt = Number(params.get("amt") || 0);
     const redirectUrl = params.get("redirect") || "";
     const preferredFromUrl = params.get("app") || "";
 
-    // Detect OS / Device
     const ua = navigator.userAgent;
     const isAndroid = /Android/i.test(ua);
     const isIOS = /iPhone|iPad|iPod/i.test(ua);
     document.getElementById("deviceBadge").textContent = isAndroid ? "Android UPI Ready" : isIOS ? "iOS UPI Ready" : "Desktop · Scan QR";
 
-    let orderState = {
-      order_id: "STP" + Date.now().toString().slice(-8),
-      store_name: params.get("store") || "ST Pay Store",
-      upi_id: params.get("upi") || "merchant@fam",
-      amount: (rawAmt + (Math.floor(Math.random() * 9) + 1) / 100).toFixed(2),
-      merchant_key: merchantKey || "demo",
-      redirect_url: redirectUrl,
-      status: "PENDING",
-      created_at: Date.now()
-    };
+    let orderState = null;
+    let pollTimer = null;
 
-    async function loadMerchantAndCreateOrder() {
-      if (merchantKey) {
-        try {
-          const snap = await get(ref(db, `public_merchants/${merchantKey}`));
-          if (snap.exists()) {
-            const m = snap.val();
-            orderState.store_name = m.store_name || orderState.store_name;
-            orderState.upi_id = m.upi_id || orderState.upi_id;
-          }
-        } catch (_) {}
+    async function createSecureOrder() {
+      if (!merchantKey || !Number.isFinite(rawAmt) || rawAmt <= 0) {
+        document.getElementById("storeTitle").textContent = "Invalid payment link";
+        document.getElementById("liveStatusPill").textContent = "Missing key or amount";
+        document.getElementById("liveStatusPill").className = "status-pill status-EXPIRED";
+        document.getElementById("verifyBtn").disabled = true;
+        return;
       }
 
-      // Write pending order to Firebase Realtime Database
       try {
-        await set(ref(db, `orders/${orderState.order_id}`), orderState);
-        // Listen for live auto-verification (e.g. from Cloudflare Worker / Merchant Dashboard)
-        onValue(ref(db, `orders/${orderState.order_id}`), (snap) => {
-          const data = snap.val();
-          if (data && data.status === "PAID") {
-            goToReceipt(data.utr || "VERIFIED");
-          }
+        const res = await fetch(`${WORKER_URL}/create-order`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            merchant_key: merchantKey,
+            amount: rawAmt,
+            redirect_url: redirectUrl
+          })
         });
-      } catch (_) {}
-
-      renderCheckout();
+        const data = await res.json();
+        if (!res.ok || !data.order_id) {
+          throw new Error(data.error || "Could not create order");
+        }
+        orderState = data;
+        renderCheckout();
+        startStatusPolling();
+      } catch (err) {
+        document.getElementById("storeTitle").textContent = "Gateway unreachable";
+        document.getElementById("liveStatusPill").textContent = err.message;
+        document.getElementById("liveStatusPill").className = "status-pill status-EXPIRED";
+        document.getElementById("verifyBtn").disabled = true;
+      }
     }
 
     function getPinnedApp() {
@@ -208,6 +201,31 @@
       });
     }
 
+    function startStatusPolling() {
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`${WORKER_URL}/order-status?id=${encodeURIComponent(orderState.order_id)}`);
+          const data = await res.json();
+          const pill = document.getElementById("liveStatusPill");
+
+          if (data.status === "PAID") {
+            clearInterval(pollTimer);
+            pill.textContent = "Payment confirmed";
+            pill.className = "status-pill status-PAID";
+            goToReceipt(data.utr || "VERIFIED");
+          } else if (data.status === "UTR_SUBMITTED") {
+            pill.textContent = "UTR submitted · Awaiting confirmation";
+            pill.className = "status-pill status-UTR_SUBMITTED";
+          } else if (data.status === "EXPIRED") {
+            clearInterval(pollTimer);
+            pill.textContent = "Order expired · Reload to retry";
+            pill.className = "status-pill status-EXPIRED";
+            document.getElementById("verifyBtn").disabled = true;
+          }
+        } catch (_) {}
+      }, 4000);
+    }
+
     function goToReceipt(utr) {
       const q = new URLSearchParams({
         order_id: orderState.order_id,
@@ -215,34 +233,55 @@
         store: orderState.store_name,
         upi: orderState.upi_id,
         utr: utr,
-        redirect: orderState.redirect_url
+        redirect: orderState.redirect_url || ""
       });
       location.href = `./thanks.html?${q.toString()}`;
     }
 
     document.getElementById("utrForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!orderState) return;
+
       const utr = document.getElementById("utrInput").value.trim();
       const msg = document.getElementById("utrMsg");
+      const btn = document.getElementById("verifyBtn");
+
       if (!/^\d{12}$/.test(utr)) {
         msg.textContent = "Enter a valid 12 digit numeric UTR from your UPI payment receipt.";
         msg.className = "inline-msg show error";
         return;
       }
-      msg.textContent = "Recording UTR and preparing receipt...";
-      msg.className = "inline-msg show success";
+
+      btn.disabled = true;
+      btn.textContent = "Submitting UTR...";
+
       try {
-        await set(ref(db, `orders/${orderState.order_id}`), {
-          ...orderState,
-          status: "PAID",
-          utr,
-          paid_at: Date.now()
+        const res = await fetch(`${WORKER_URL}/submit-utr`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: orderState.order_id, utr })
         });
-      } catch (_) {}
-      setTimeout(() => goToReceipt(utr), 500);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "UTR submission failed");
+
+        if (data.status === "PAID") {
+          goToReceipt(data.utr || utr);
+          return;
+        }
+
+        msg.textContent = "UTR recorded. Waiting for merchant or MacroDroid confirmation...";
+        msg.className = "inline-msg show success";
+        document.getElementById("liveStatusPill").textContent = "UTR submitted · Awaiting confirmation";
+        document.getElementById("liveStatusPill").className = "status-pill status-UTR_SUBMITTED";
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.className = "inline-msg show error";
+        btn.disabled = false;
+        btn.textContent = "Submit UTR";
+      }
     });
 
-    loadMerchantAndCreateOrder();
+    createSecureOrder();
   </script>
 </body>
 </html>

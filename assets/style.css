@@ -648,3 +648,5 @@ code, pre, .font-mono {
     background: var(--surface-1) !important;
   }
 }
+
+.status-UTR_SUBMITTED { background: rgba(56, 189, 248, 0.16); color: #38BDF8; }

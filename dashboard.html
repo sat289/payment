@@ -123,7 +123,10 @@
       set,
       update,
       onValue,
-      onAuthStateChanged
+      onAuthStateChanged,
+      query,
+      orderByChild,
+      equalTo
     } from "./assets/app.js";
 
     initSharedChrome("dashboard");
@@ -150,7 +153,7 @@
       if (snap.exists()) {
         merchantProfile = snap.val();
         renderProfile();
-        watchOrders(merchantProfile.merchant_key);
+        watchOrders(user.uid);
       } else {
         renderEmptyOrders();
       }
@@ -185,12 +188,12 @@
 
       merchantProfile = { store_name, upi_id, merchant_key, webhook_token, uid: currentUser.uid };
       await set(ref(db, `merchants/${currentUser.uid}`), merchantProfile);
-      await set(ref(db, `public_merchants/${merchant_key}`), { store_name, upi_id });
+      await set(ref(db, `public_merchants/${merchant_key}`), { store_name, upi_id, uid: currentUser.uid });
 
       msg.textContent = "Merchant profile saved to Firebase.";
       msg.className = "inline-msg show success";
       renderProfile();
-      watchOrders(merchant_key);
+      watchOrders(currentUser.uid);
     });
 
     document.getElementById("copySnippetBtn").addEventListener("click", async () => {
@@ -206,11 +209,11 @@
         </div>`;
     }
 
-    function watchOrders(merchantKey) {
-      onValue(ref(db, "orders"), (snap) => {
+    function watchOrders(merchantUid) {
+      const ordersQuery = query(ref(db, "orders"), orderByChild("uid"), equalTo(merchantUid));
+      onValue(ordersQuery, (snap) => {
         const all = snap.val() || {};
         const list = Object.values(all)
-          .filter((o) => o.merchant_key === merchantKey)
           .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
 
         const paid = list.filter((o) => o.status === "PAID");
